@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Travel Map</title>
+    <script src='https://api.mapbox.com/mapbox-gl-js/v2.14.1/mapbox-gl.js'></script>
+    <link href='https://api.mapbox.com/mapbox-gl-js/v2.14.1/mapbox-gl.css' rel='stylesheet' />
+    
+    <style>
+        /* 전체 페이지 스타일 (다크 모드) */
+        body { margin: 0; padding: 0; background-color: #111; color: white; font-family: 'Pretendard', sans-serif; }
+        #map { position: absolute; top: 0; bottom: 0; width: 100%; }
+        
+        /* 1. 왼쪽 상단 통계 박스 (유리 같은 반투명 효과) */
+        #stats-box {
+            position: absolute;
+            top: 30px;
+            left: 30px;
+            background: rgba(20, 20, 20, 0.75); /* 반투명 검정 */
+            backdrop-filter: blur(10px); /* 뒤가 흐릿하게 비침 */
+            padding: 25px;
+            border-radius: 15px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            z-index: 1;
+            box-shadow: 0 8px 32px 0 rgba(0, 255, 153, 0.1);
+            min-width: 220px;
+        }
+        h1 { margin: 0 0 15px 0; font-size: 22px; color: #00FF99; font-weight: bold; letter-spacing: -0.5px;}
+        .stat-text { font-size: 15px; color: #ddd; line-height: 1.6; }
+        .highlight { color: white; font-weight: bold; font-size: 18px; }
+        
+        /* 2. 지도 위 마커 (핀) 스타일 */
+        .marker {
+            background-color: #00FF99; /* 형광 민트 */
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            box-shadow: 0 0 15px #00FF99; /* 네온 발광 효과 */
+            cursor: pointer;
+            transition: transform 0.2s; /* 마우스 올렸을 때 부드럽게 커짐 */
+        }
+        .marker:hover { transform: scale(1.5); } /* 마우스 오버 시 확대 */
+
+        /* 팝업창 스타일 커스텀 */
+        .mapboxgl-popup-content {
+            background-color: rgba(0, 0, 0, 0.9) !important;
+            color: white !important;
+            border: 1px solid #333;
+            border-radius: 8px;
+        }
+        .mapboxgl-popup-tip { border-top-color: rgba(0, 0, 0, 0.9) !important; }
+    </style>
+</head>
+<body>
+
+<div id="stats-box">
+    <h1>🌏 나의 여행 기록</h1>
+    <div class="stat-text">
+        총 <span id="country-count" class="highlight">0</span>개국 정복!<br>
+        <span id="city-count" class="highlight">0</span>개 도시를 다녀왔어요.<br>
+        전 세계의 <span id="percent" class="highlight">0%</span>를 탐험했습니다.
+    </div>
+</div>
+
+<div id="map"></div>
+
+<script>
+    // ============================================================
+    // 🔑 1. Mapbox 토큰 입력 (따옴표 안에 붙여넣으세요)
+    // ============================================================
+    mapboxgl.accessToken = 'pk.eyJ1Ijoic3VuYWplMjQiLCJhIjoiY21pNmtwMW1wMDFhejJrbXpnOWZkdThtZyJ9.utICPw_6lf4tLmpleZNCog'; 
+
+    // 지도 생성
+    const map = new mapboxgl.Map({
+        container: 'map',
+        style: 'mapbox://styles/mapbox/dark-v11', // 다크 모드
+        center: [127.0, 37.5], // 초기 위치 (한국)
+        zoom: 2.5, 
+        projection: 'globe' // 지구본 뷰
+    });
+
+    // 우주 배경 및 별 효과 추가
+    map.on('style.load', () => {
+        map.setFog({
+            'color': 'rgb(186, 210, 235)', 
+            'high-color': 'rgb(36, 92, 223)',
+            'horizon-blend': 0.02,
+            'space-color': 'rgb(11, 11, 25)',
+            'star-intensity': 0.6 
+        });
+    });
+
+    // ============================================================
+    // 📍 2. 데이터 입력 구간 (원하는 도시와 국가코드를 추가하세요)
+    // 국가코드(code)는 반드시 3글자 영어여야 색칠이 됩니다! (예: KOR, USA)
+    // ============================================================
+    const visitedPlaces = [
+        { name: "서울", country: "South Korea", code: "KOR", coords: [126.9780, 37.5665] },
+        { name: "부산", country: "South Korea", code: "KOR", coords: [129.0756, 35.1796] },
+        { name: "도쿄", country: "Japan", code: "JPN", coords: [139.6917, 35.6895] },
+        { name: "오사카", country: "Japan", code: "JPN", coords: [135.5023, 34.6937] },
+        { name: "타이페이", country: "Taiwan", code: "TWN", coords: [121.5654, 25.0330] },
+        { name: "파리", country: "France", code: "FRA", coords: [2.3522, 48.8566] },
+        { name: "뉴욕", country: "USA", code: "USA", coords: [-74.0060, 40.7128] }
+    ];
+
+    // 방문한 국가 코드 추출 (중복 제거)
+    const visitedCountryCodes = [...new Set(visitedPlaces.map(p => p.code))];
+    const totalCountriesEstimate = 195; 
+
+    // 통계 업데이트
+    document.getElementById('country-count').innerText = visitedCountryCodes.length;
+    document.getElementById('city-count').innerText = visitedPlaces.length;
+    document.getElementById('percent').innerText = ((visitedCountryCodes.length / totalCountriesEstimate) * 100).toFixed(1) + '%';
+
+    map.on('load', () => {
+        // (1) 전 세계 국경 데이터 로드 (안정적인 소스 사용)
+        map.addSource('world-countries', {
+            type: 'geojson',
+            data: 'https://d2ad6b4ur7yvpq.cloudfront.net/naturalearth-3.3.0/ne_50m_admin_0_countries.geojson'
+        });
+
+        // (2) 방문한 나라 색칠하기 (Fill Layer)
+        map.addLayer({
+            id: 'countries-fill',
+            type: 'fill',
+            source: 'world-countries',
+            paint: {
+                'fill-color': '#00FF99', // 형광 민트색
+                'fill-opacity': 0.3 // 투명도 (은은하게)
+            },
+            // 데이터의 'adm0_a3' 속성이 우리 리스트에 있는지 확인
+            'filter': ['in', 'adm0_a3', ...visitedCountryCodes] 
+        });
+
+        // (3) 국경선 그리기 (Line Layer)
+        map.addLayer({
+            id: 'countries-outline',
+            type: 'line',
+            source: 'world-countries',
+            paint: {
+                'line-color': '#444',
+                'line-width': 1
+            }
+        });
+
+        // (4) 도시 마커 찍기
+        visitedPlaces.forEach((place) => {
+            const el = document.createElement('div');
+            el.className = 'marker';
+
+            new mapboxgl.Marker(el)
+                .setLngLat(place.coords)
+                .setPopup(new mapboxgl.Popup({ offset: 25 })
+                .setHTML(`<b style="font-size:15px;">${place.name}</b><br><span style="color:#aaa;">${place.country}</span>`))
+                .addTo(map);
+        });
+    });
+</script>
+
+</body>
+</html>
